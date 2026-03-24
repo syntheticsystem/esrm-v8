@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ЕСРМ — Единая система ресурсного мониторинга</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+:root{--green-primary:#2ecc71;--green-glow:rgba(46,204,113,0.35);--green-dim:rgba(46,204,113,0.15);--card-bg:#fff;--text-dark:#1a1a2e;--text-muted:#6b7a8d;--text-label:#8a96a3;--bar-bg:#e0e5eb;--border-light:#edf0f4;--orange-accent:#f39c12;--blue-accent:#3498db;--panel-bg:rgba(15,22,35,0.92);--app-bg:#0d1520}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Manrope',sans-serif;background:var(--app-bg);color:#fff;height:100vh;width:100vw;overflow:hidden}
+
+/* Shell layout */
+.app-shell{width:100vw;height:100vh;display:flex;flex-direction:column}
+.header{height:48px;min-height:48px;background:var(--panel-bg);backdrop-filter:blur(12px);display:flex;align-items:center;justify-content:center;border-bottom:1px solid rgba(255,255,255,0.06);z-index:100}
+.header-title{font-family:'JetBrains Mono',monospace;font-size:14px;font-weight:600;letter-spacing:3px;color:rgba(255,255,255,0.85)}
+.toolbar{height:46px;min-height:46px;background:rgba(13,21,32,0.95);display:flex;align-items:center;justify-content:space-between;padding:0 20px;border-bottom:1px solid rgba(255,255,255,0.04);z-index:100;position:relative}
+.clock{display:flex;align-items:baseline;gap:6px}
+.clock-time{font-family:'JetBrains Mono',monospace;font-size:20px;font-weight:700;color:#fff}
+.clock-tz{font-family:'JetBrains Mono',monospace;font-size:9px;color:var(--text-label);letter-spacing:1.5px}
+.equipment-counter{font-family:'JetBrains Mono',monospace;font-size:11px;color:rgba(255,255,255,0.55);display:flex;align-items:center;gap:6px;background:rgba(255,255,255,0.04);padding:5px 14px;border-radius:16px;position:absolute;left:50%;transform:translateX(-50%)}
+.counter-num{color:var(--green-primary);font-weight:700}
+.filter-bar{display:flex;gap:5px}
+.filter-chip{padding:5px 12px;border-radius:16px;font-size:11px;font-weight:600;cursor:pointer;transition:all .2s;border:1px solid rgba(255,255,255,0.08);background:rgba(255,255,255,0.04);color:rgba(255,255,255,0.5)}
+.filter-chip.active{background:rgba(46,204,113,0.15);border-color:rgba(46,204,113,0.35);color:var(--green-primary)}
+.filter-chip:hover{border-color:rgba(255,255,255,0.18);color:rgba(255,255,255,0.8)}
+.main-content{flex:1;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden;background:radial-gradient(ellipse at 50% 40%,rgba(46,204,113,0.03) 0%,transparent 60%),var(--app-bg)}
+.bottom-nav{height:52px;min-height:52px;background:var(--panel-bg);backdrop-filter:blur(12px);display:flex;align-items:center;justify-content:space-around;border-top:1px solid rgba(255,255,255,0.06);z-index:100}
+.nav-item{display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;opacity:.4;transition:opacity .2s}
+.nav-item.active{opacity:1}.nav-item:hover{opacity:.75}
+.nav-item svg{width:20px;height:20px;fill:#fff}
+.nav-item span{font-size:9px;font-weight:600;letter-spacing:.4px;color:#fff}
+
+/* Map */
+.map-wrapper{width:820px;height:480px;border-radius:16px;overflow:hidden;position:relative;box-shadow:0 12px 60px rgba(0,0,0,0.5),0 0 0 1px rgba(255,255,255,0.06);transition:all .45s cubic-bezier(.4,0,.2,1);z-index:50}
+.map-wrapper.fullscreen{position:absolute!important;top:0!important;left:0!important;width:100%!important;height:100%!important;border-radius:0!important;box-shadow:none!important;z-index:200}
+#map{width:100%;height:100%;z-index:1}
+.leaflet-tile-pane{filter:brightness(0.72) contrast(1.15) saturate(0.25) hue-rotate(180deg) invert(1)}
+.leaflet-control-attribution,.leaflet-control-zoom{display:none!important}
+.leaflet-popup{display:none!important}
+.fullscreen-btn{position:absolute;bottom:12px;right:12px;z-index:1000;width:36px;height:36px;border-radius:8px;background:rgba(15,22,35,0.88);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,0.1);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .2s}
+.fullscreen-btn:hover{background:rgba(46,204,113,0.2);border-color:rgba(46,204,113,0.4)}
+.fullscreen-btn svg{width:18px;height:18px;fill:rgba(255,255,255,0.7);transition:fill .2s}
+.fullscreen-btn:hover svg{fill:var(--green-primary)}
+
+/* Legend */
+.legend{position:absolute;bottom:12px;left:12px;z-index:800;background:rgba(15,22,35,0.88);backdrop-filter:blur(8px);border-radius:8px;padding:8px 12px;border:1px solid rgba(255,255,255,0.08);display:flex;flex-direction:column;gap:5px;transition:transform .35s cubic-bezier(.4,0,.2,1)}
+.legend-item{display:flex;align-items:center;gap:7px;font-size:9px;color:rgba(255,255,255,0.55);font-weight:500}
+.legend-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.legend-line{width:18px;height:3px;border-radius:2px;flex-shrink:0}
+.legend-line-d{width:18px;height:0;border-top:3px dashed;flex-shrink:0;opacity:.5}
+
+/* Side panel */
+.side-panel{position:absolute;top:0;left:0;width:280px;height:100%;z-index:900;background:rgba(15,22,35,0.95);backdrop-filter:blur(16px);border-right:1px solid rgba(255,255,255,0.08);transform:translateX(-100%);transition:transform .35s cubic-bezier(.4,0,.2,1);display:flex;flex-direction:column;overflow:hidden}
+.side-panel.open{transform:translateX(0)}
+.sp-close{position:absolute;top:10px;right:10px;width:28px;height:28px;border-radius:6px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.08);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .2s;z-index:10}
+.sp-close:hover{background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.2)}
+.sp-close svg{width:14px;height:14px;fill:rgba(255,255,255,0.5)}
+.sp-close:hover svg{fill:#fff}
+.sp-body{flex:1;overflow-y:auto;padding:14px 16px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,0.1) transparent}
+.sp-body::-webkit-scrollbar{width:4px}
+.sp-body::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.12);border-radius:2px}
+.sp-head{display:flex;align-items:center;gap:10px;margin-bottom:12px;padding-right:30px}
+.sp-icon{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.sp-icon svg{width:18px;height:18px;fill:#fff}
+.sp-title{font-size:14px;font-weight:700;color:#fff;line-height:1.2}
+.sp-id{font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:600;color:rgba(255,255,255,0.4)}
+.sp-badge{font-size:11px;font-weight:700;display:inline-flex;align-items:center;gap:5px}
+.sp-badge::before{content:'';width:6px;height:6px;border-radius:50%;display:inline-block}
+.sp-badge.active{color:var(--green-primary)}.sp-badge.active::before{background:var(--green-primary)}
+.sp-badge.inactive{color:#6b7a8d}.sp-badge.inactive::before{background:#6b7a8d}
+.sp-divider{height:1px;background:rgba(255,255,255,0.06);margin:10px 0}
+.sp-row{display:flex;align-items:center;justify-content:space-between;padding:6px 0}
+.sp-row-label{font-size:11px;color:rgba(255,255,255,0.4);font-weight:500}
+.sp-row-val{font-family:'JetBrains Mono',monospace;font-size:12px;font-weight:700;color:#fff}
+.sp-batt{display:flex;align-items:center;gap:8px;padding:8px 0}
+.sp-batt-label{font-family:'JetBrains Mono',monospace;font-size:12px;font-weight:700;color:#fff;min-width:50px}
+.sp-batt-track{flex:1;height:6px;background:rgba(255,255,255,0.08);border-radius:3px;overflow:hidden}
+.sp-batt-fill{height:100%;border-radius:3px}
+.sp-section{padding:8px 10px;background:rgba(255,255,255,0.03);border-radius:8px;margin-bottom:8px;border:1px solid rgba(255,255,255,0.04)}
+.sp-section-title{font-size:9px;font-weight:700;color:rgba(255,255,255,0.25);letter-spacing:1.2px;text-transform:uppercase;margin-bottom:6px}
+.sp-bar-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px}
+.sp-bar-row:last-child{margin-bottom:0}
+.sp-bar-label{font-size:11px;color:rgba(255,255,255,0.4)}
+.sp-bar-right{display:flex;align-items:center;gap:6px}
+.sp-bar{width:40px;height:4px;background:rgba(255,255,255,0.06);border-radius:2px;overflow:hidden}
+.sp-bar-fill{height:100%;border-radius:2px}
+.sp-bar-fill.idle{background:#95a5a6}.sp-bar-fill.work{background:var(--green-primary)}
+.sp-bar-val{font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:600;color:rgba(255,255,255,0.7);min-width:55px;text-align:right}
+.sp-stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.sp-stat{padding:6px 0}
+.sp-stat-label{font-size:9px;color:rgba(255,255,255,0.3);font-weight:500}
+.sp-stat-val{font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:700;color:#fff}
+.sp-footer-line{font-size:10px;color:rgba(255,255,255,0.35);display:flex;align-items:center;gap:4px;margin-bottom:2px}
+.sp-footer-line strong{font-family:'JetBrains Mono',monospace;font-weight:700;color:rgba(255,255,255,0.7);font-size:11px}
+.sp-footer-line .hl{color:var(--green-primary);font-weight:700}
+.sp-operator{display:flex;align-items:center;gap:8px;padding:6px 0}
+.sp-op-avatar{width:28px;height:28px;border-radius:50%;background:rgba(255,255,255,0.06);display:flex;align-items:center;justify-content:center;border:1px solid rgba(255,255,255,0.08)}
+.sp-op-avatar svg{width:16px;height:16px;fill:rgba(255,255,255,0.3)}
+.sp-op-info{display:flex;flex-direction:column}
+.sp-op-label{font-size:9px;color:rgba(255,255,255,0.25);font-weight:600}
+.sp-op-name{font-size:12px;color:#fff;font-weight:600}
+
+/* Slots grid (charging station) */
+.sp-slots{display:flex;flex-direction:column;gap:3px}
+.sp-slot{display:grid;grid-template-columns:22px 1fr 36px 18px;align-items:center;gap:5px;padding:3px 0}
+.sp-slot.empty{opacity:.35}
+.sp-slot-num{font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:600;color:rgba(255,255,255,0.3);text-align:center}
+.sp-slot-bar-wrap{position:relative}
+.sp-slot-bar-bg{height:8px;background:rgba(255,255,255,0.06);border-radius:4px;overflow:hidden}
+.sp-slot-bar-fill{height:100%;border-radius:4px;transition:width .6s ease}
+.sp-slot-pct{font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:700;text-align:right}
+.sp-slot-icon{font-size:10px;text-align:center}
+
+/* Map markers */
+.eq-marker{cursor:pointer;transition:transform .2s cubic-bezier(.34,1.56,.64,1);filter:drop-shadow(0 2px 6px rgba(0,0,0,0.4))}
+.eq-marker:hover{transform:scale(1.15)}
+.eq-marker-inner{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;position:relative}
+.eq-marker-inner.green{background:var(--green-primary);box-shadow:0 0 0 5px var(--green-dim),0 0 14px var(--green-glow)}
+.eq-marker-inner.blue{background:var(--blue-accent);box-shadow:0 0 0 5px rgba(52,152,219,0.15),0 0 14px rgba(52,152,219,0.25)}
+.eq-marker-inner.orange{background:var(--orange-accent);box-shadow:0 0 0 5px rgba(243,156,18,0.15),0 0 14px rgba(243,156,18,0.25)}
+.eq-marker-inner.gray{background:#6b7a8d;box-shadow:0 0 0 5px rgba(107,122,141,0.12)}
+.eq-marker-inner svg{width:19px;height:19px;fill:#fff}
+.eq-marker-pulse{position:absolute;top:0;left:0;width:38px;height:38px;border-radius:50%;animation:pulse 2.5s ease-out infinite;pointer-events:none}
+.eq-marker-pulse.green{background:var(--green-primary)}.eq-marker-pulse.blue{background:var(--blue-accent)}.eq-marker-pulse.orange{background:var(--orange-accent)}
+@keyframes pulse{0%{opacity:.45;transform:scale(1)}100%{opacity:0;transform:scale(2.2)}}
+.eq-marker-label{font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:600;color:rgba(255,255,255,0.8);text-align:center;margin-top:4px;text-shadow:0 1px 4px rgba(0,0,0,0.8),0 0 8px rgba(0,0,0,0.5);white-space:nowrap}
+
+/* Route tooltips */
+.route-tooltip{font-family:'JetBrains Mono',monospace!important;font-size:10px!important;font-weight:600!important;background:rgba(15,22,35,0.88)!important;color:#fff!important;border:1px solid rgba(255,255,255,0.1)!important;border-radius:6px!important;padding:3px 8px!important;box-shadow:0 2px 8px rgba(0,0,0,0.3)!important}
+.route-tooltip::before{border-top-color:rgba(15,22,35,0.88)!important}
+
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <div class="header"><span class="header-title">ЕСРМ</span></div>
+  <div class="toolbar">
+    <div class="clock"><div class="clock-time" id="clockTime">14:32</div><div class="clock-tz">МСК</div></div>
+    <div class="equipment-counter">На линии: <span class="counter-num" id="visibleCount">4</span></div>
+    <div class="filter-bar">
+      <div class="filter-chip active" data-filter="all">Все</div>
+      <div class="filter-chip" data-filter="winter">Зимние</div>
+      <div class="filter-chip" data-filter="charge">Зарядные</div>
+    </div>
+  </div>
+  <div class="main-content">
+    <div class="map-wrapper" id="mapWrapper">
+      <div id="map"></div>
+      <div class="side-panel" id="sidePanel">
+        <div class="sp-close" id="spClose"><svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></div>
+        <div class="sp-body" id="spBody"></div>
+      </div>
+      <div class="legend">
+        <div class="legend-item"><div class="legend-dot" style="background:#2ecc71"></div>Щётка / Метла</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#3498db"></div>Снегоуборочная</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#f39c12"></div>Зарядная станция</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#6b7a8d"></div>Не активна</div>
+        <div style="height:3px"></div>
+        <div class="legend-item"><div class="legend-line" style="background:#fff"></div>Пройденный путь</div>
+        <div class="legend-item"><div class="legend-line-d" style="border-color:#fff"></div>Предстоящий путь</div>
+      </div>
+      <div class="fullscreen-btn" id="fullscreenBtn" title="На весь экран">
+        <svg id="fsIconExpand" viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
+        <svg id="fsIconCollapse" viewBox="0 0 24 24" style="display:none"><path d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/></svg>
+      </div>
+    </div>
+  </div>
+  <div class="bottom-nav">
+    <div class="nav-item active"><svg viewBox="0 0 24 24"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5S10.62 6.5 12 6.5s2.5 1.12 2.5 2.5S13.38 11.5 12 11.5z"/></svg><span>Карта</span></div>
+    <div class="nav-item"><svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z"/></svg><span>Журнал</span></div>
+    <div class="nav-item"><svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.488.488 0 00-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.07.62-.07.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg><span>Настройки</span></div>
+    <div class="nav-item"><svg viewBox="0 0 24 24"><path d="M11 17h2v-6h-2v6zm1-15C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zM11 9h2V7h-2v2z"/></svg><span>Справка</span></div>
+  </div>
+</div>
+<script>
+// ===== SVG-иконки =====
+const svgBrush=`<svg viewBox="0 0 24 24" fill="white"><path d="M20 4v6H8V4h12zm-2 2H10v2h8V6zM4 14h16v2H4v-2zm0 4h10v2H4v-2z"/><path d="M7 4h1v6H7z"/></svg>`;
+const svgSnow=`<svg viewBox="0 0 24 24" fill="white"><path d="M22 11h-4.17l2.54-2.54-1.42-1.42L15 11h-2V9l3.96-3.96-1.42-1.42L13 6.17V2h-2v4.17L8.46 3.63 7.04 5.04 11 9v2H9L5.04 7.04 3.63 8.46 6.17 11H2v2h4.17l-2.54 2.54 1.42 1.42L9 13h2v2l-3.96 3.96 1.42 1.42L11 17.83V22h2v-4.17l2.54 2.54 1.42-1.42L13 15v-2h2l3.96 3.96 1.42-1.42L17.83 13H22z"/></svg>`;
+const svgCharge=`<svg viewBox="0 0 24 24" fill="white"><path d="M11 21h-1l1-7H7.5c-.58 0-.57-.32-.38-.66.19-.34.05-.08.07-.12C8.48 10.94 10.42 7.54 13 3h1l-1 7h3.5c.49 0 .56.33.47.51l-.07.15C12.96 17.55 11 21 11 21z"/></svg>`;
+const svgPerson=`<svg viewBox="0 0 24 24" fill="#9aa5b4"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>`;
+
+// ===== МАРШРУТЫ — Dijkstra по OSM-графу, waypoint routing =====
+const routes = {
+  'ЗЩ-01': {
+    completed: [
+      [55.7870955, 37.6292664],
+      [55.7870954, 37.6293862],
+      [55.7870943, 37.6300079],
+      [55.7870025, 37.6301631],
+      [55.7870062, 37.6307531],
+      [55.7871362, 37.6309189],
+      [55.7871456, 37.6311593],
+      [55.7871751, 37.631227],
+      [55.7874854, 37.6311901],
+      [55.7874803, 37.6309612],
+      [55.7874854, 37.6311901],
+      [55.7871751, 37.631227],
+      [55.7871456, 37.6311593],
+      [55.7871362, 37.6309189],
+      [55.7871711, 37.6308683],
+      [55.7872385, 37.6308612],
+      [55.7874646, 37.6308376],
+      [55.7872385, 37.6308612],
+      [55.7871711, 37.6308683],
+      [55.7871362, 37.6309189],
+      [55.7871456, 37.6311593],
+      [55.7871751, 37.631227],
+      [55.7871785, 37.631294],
+      [55.7871815, 37.6313533],
+      [55.7873326, 37.6314233],
+      [55.7873439, 37.6316366],
+      [55.7876037, 37.6315931],
+      [55.7873439, 37.6316366],
+      [55.7873326, 37.6314233],
+      [55.7871815, 37.6313533],
+      [55.7871785, 37.631294],
+      [55.7871751, 37.631227],
+      [55.7871456, 37.6311593],
+      [55.7871362, 37.6309189],
+      [55.7870062, 37.6307531],
+      [55.7870025, 37.6301631],
+      [55.7868298, 37.630176],
+      [55.7866072, 37.6301666],
+      [55.7866381, 37.6306568],
+      [55.7866404, 37.630695],
+      [55.786648, 37.6308177],
+      [55.7866932, 37.6316293],
+      [55.7866977, 37.6317097],
+      [55.7867173, 37.6320605],
+      [55.7867573, 37.6327786],
+      [55.7867847, 37.6327759],
+      [55.7867905, 37.6327754],
+      [55.7872567, 37.6327385],
+      [55.7875924, 37.6327235],
+      [55.7876773, 37.6327208],
+      [55.7876769, 37.6326819],
+      [55.7876716, 37.6324522],
+      [55.7876446, 37.6319718],
+      [55.7873687, 37.6320027],
+    ],
+    planned: [
+      [55.7873687, 37.6320027],
+      [55.7876446, 37.6319718],
+      [55.7876716, 37.6324522],
+      [55.7876769, 37.6326819],
+      [55.7876773, 37.6327208],
+      [55.7875924, 37.6327235],
+      [55.7872567, 37.6327385],
+      [55.7867905, 37.6327754],
+      [55.7867505, 37.6320551],
+      [55.7867603, 37.6320535],
+      [55.7869971, 37.6320148],
+      [55.7870979, 37.631869],
+      [55.7870774, 37.6314723],
+      [55.7870979, 37.631869],
+      [55.7869971, 37.6320148],
+      [55.7867603, 37.6320535],
+      [55.7867505, 37.6320551],
+      [55.7867173, 37.6320605],
+      [55.7867573, 37.6327786],
+      [55.7867319, 37.6327811],
+      [55.7867262, 37.6327822],
+      [55.7867194, 37.6327893],
+      [55.7865116, 37.6328167],
+      [55.7864008, 37.6328317],
+      [55.7861404, 37.6328671],
+      [55.7861412, 37.632885],
+      [55.7861441, 37.6329424],
+      [55.7861459, 37.6329777],
+      [55.7861481, 37.6330219],
+      [55.78615, 37.6330615],
+      [55.7861512, 37.6330871],
+      [55.7865287, 37.6330214],
+      [55.7865264, 37.6329573],
+      [55.7865249, 37.6329151],
+      [55.7865264, 37.6329573],
+      [55.7865287, 37.6330214],
+      [55.7865295, 37.6330424],
+      [55.7865418, 37.6333853],
+      [55.7865459, 37.633499],
+      [55.7863297, 37.6336022],
+    ],
+    color: '#2ecc71'
+  },
+  'ЗЩ-02': {
+    completed: [
+      [55.7881867, 37.6329621],
+      [55.7881848, 37.6329985],
+      [55.7881817, 37.633059],
+      [55.7881595, 37.6330528],
+      [55.7877416, 37.6329564],
+      [55.7876453, 37.6329413],
+      [55.7876491, 37.6328722],
+      [55.7876511, 37.632835],
+      [55.7876491, 37.6328722],
+      [55.7876453, 37.6329413],
+      [55.7877416, 37.6329564],
+      [55.7881595, 37.6330528],
+      [55.7881817, 37.633059],
+      [55.7886614, 37.6331943],
+      [55.7887243, 37.633212],
+      [55.7887261, 37.6331917],
+      [55.788733, 37.633115],
+      [55.7887399, 37.6330386],
+      [55.7887429, 37.6330041],
+      [55.7886956, 37.6329693],
+      [55.7886813, 37.6329671],
+      [55.7886511, 37.6329626],
+      [55.7886051, 37.6329555],
+      [55.7885951, 37.6329527],
+      [55.7882761, 37.6328621],
+      [55.7879653, 37.6327738],
+      [55.7877587, 37.6327254],
+      [55.7877234, 37.632721],
+      [55.7876773, 37.6327208],
+      [55.7875924, 37.6327235],
+      [55.7872567, 37.6327385],
+      [55.7867905, 37.6327754],
+      [55.7867847, 37.6327759],
+      [55.7867573, 37.6327786],
+      [55.7867319, 37.6327811],
+      [55.7867262, 37.6327822],
+      [55.7867194, 37.6327893],
+      [55.7865116, 37.6328167],
+      [55.7864008, 37.6328317],
+      [55.7861404, 37.6328671],
+      [55.7861412, 37.632885],
+      [55.7861441, 37.6329424],
+      [55.7861459, 37.6329777],
+      [55.7861481, 37.6330219],
+      [55.78615, 37.6330615],
+      [55.7861512, 37.6330871],
+      [55.7861392, 37.6331142],
+      [55.7861512, 37.6330871],
+      [55.7865287, 37.6330214],
+      [55.7865264, 37.6329573],
+      [55.7865249, 37.6329151],
+      [55.7865264, 37.6329573],
+      [55.7865287, 37.6330214],
+      [55.7865771, 37.633013],
+      [55.7869714, 37.6329649],
+      [55.7869702, 37.6328978],
+      [55.7869696, 37.6328663],
+      [55.7869702, 37.6328978],
+      [55.7869714, 37.6329649],
+      [55.7869718, 37.6329876],
+      [55.7869772, 37.6332783],
+      [55.786985, 37.633596],
+      [55.7870642, 37.6336402],
+      [55.7871169, 37.633637],
+    ],
+    planned: [
+      [55.7871169, 37.633637],
+      [55.7870642, 37.6336402],
+      [55.786985, 37.633596],
+      [55.7869772, 37.6332783],
+      [55.7872929, 37.63326],
+      [55.7873788, 37.633255],
+      [55.7874586, 37.6331668],
+      [55.7875707, 37.6331606],
+      [55.7876337, 37.6331571],
+      [55.7876453, 37.6329413],
+      [55.7877416, 37.6329564],
+      [55.7881595, 37.6330528],
+      [55.7881817, 37.633059],
+      [55.7886614, 37.6331943],
+      [55.7887243, 37.633212],
+      [55.7887261, 37.6331917],
+      [55.788733, 37.633115],
+      [55.7887399, 37.6330386],
+      [55.7887429, 37.6330041],
+      [55.7886956, 37.6329693],
+      [55.7886813, 37.6329671],
+      [55.7886511, 37.6329626],
+      [55.7886051, 37.6329555],
+      [55.7885951, 37.6329527],
+      [55.7882761, 37.6328621],
+      [55.7882754, 37.6328344],
+      [55.7882677, 37.6326169],
+      [55.7878431, 37.6325472],
+      [55.7877404, 37.6324188],
+      [55.7877221, 37.6319714],
+      [55.7880293, 37.6319316],
+      [55.7881314, 37.6320195],
+      [55.7882394, 37.6320056],
+      [55.7883375, 37.6319353],
+      [55.7883787, 37.6319058],
+      [55.7885964, 37.6329026],
+      [55.7885951, 37.6329527],
+      [55.7882761, 37.6328621],
+    ],
+    color: '#2ecc71'
+  },
+  'СУ-01': {
+    completed: [
+      [55.7866404, 37.630695],
+      [55.786648, 37.6308177],
+      [55.7866932, 37.6316293],
+      [55.7866977, 37.6317097],
+      [55.7867173, 37.6320605],
+      [55.7867573, 37.6327786],
+      [55.7867847, 37.6327759],
+      [55.7867905, 37.6327754],
+      [55.7867505, 37.6320551],
+      [55.7867311, 37.6317042],
+      [55.7866782, 37.6307521],
+      [55.7866535, 37.6302914],
+      [55.7866782, 37.6307521],
+      [55.7867311, 37.6317042],
+      [55.7867243, 37.6317054],
+      [55.7866977, 37.6317097],
+      [55.7866932, 37.6316293],
+      [55.786648, 37.6308177],
+      [55.7866404, 37.630695],
+      [55.7866381, 37.6306568],
+      [55.7866072, 37.6301666],
+      [55.7862552, 37.630151],
+      [55.7862227, 37.6300982],
+      [55.7862184, 37.6299346],
+      [55.7862128, 37.6297249],
+      [55.7862123, 37.6297102],
+      [55.7862102, 37.6296225],
+      [55.7862123, 37.6297102],
+      [55.7862128, 37.6297249],
+      [55.7862184, 37.6299346],
+      [55.7862227, 37.6300982],
+      [55.7862552, 37.630151],
+      [55.7861578, 37.6303929],
+      [55.78597, 37.6304286],
+      [55.7859753, 37.6305174],
+      [55.7859947, 37.6305141],
+      [55.7859753, 37.6305174],
+      [55.7860048, 37.6310043],
+      [55.7860234, 37.6310011],
+    ],
+    planned: [
+      [55.7860234, 37.6310011],
+      [55.7860048, 37.6310043],
+      [55.7860448, 37.6316724],
+      [55.7860491, 37.6317442],
+      [55.7860448, 37.6316724],
+      [55.7860048, 37.6310043],
+      [55.7859753, 37.6305174],
+      [55.78597, 37.6304286],
+      [55.7861578, 37.6303929],
+      [55.7862552, 37.630151],
+      [55.7862227, 37.6300982],
+      [55.7862184, 37.6299346],
+      [55.7862128, 37.6297249],
+      [55.7862537, 37.6297148],
+      [55.7862989, 37.6297068],
+      [55.7863584, 37.6296837],
+      [55.7869677, 37.6294076],
+      [55.7870292, 37.6293934],
+      [55.7870954, 37.6293862],
+      [55.7870943, 37.6300079],
+      [55.7870025, 37.6301631],
+      [55.7870062, 37.6307531],
+      [55.7871362, 37.6309189],
+      [55.7871456, 37.6311593],
+      [55.7871751, 37.631227],
+      [55.7874854, 37.6311901],
+      [55.7874803, 37.6309612],
+    ],
+    color: '#3498db'
+  },
+};
+
+// ===== ОБОРУДОВАНИЕ =====
+const equipment = [
+  { id:'ЗЩ-01', name:'Зимняя щётка', type:'winter', status:'active', color:'green', icon:svgBrush,
+    lat:55.7873687, lng:37.6320027,
+    operator:'Иванов И.И.', battery:68, idleTime:'38 мин', idlePct:16, workTime:'3 ч 12 мин', workPct:80,
+    areaCleaned:1840, brushTime:'1.5 ч', chargeUsed:32, areaRemaining:3760, timeRemaining:'2ч 28 мин' },
+  { id:'ЗЩ-02', name:'Зимняя щётка', type:'winter', status:'active', color:'green', icon:svgBrush,
+    lat:55.7871169, lng:37.633637,
+    operator:'Петров А.В.', battery:41, idleTime:'12 мин', idlePct:6, workTime:'4 ч 50 мин', workPct:92,
+    areaCleaned:3200, brushTime:'3.1 ч', chargeUsed:59, areaRemaining:2270, timeRemaining:'1ч 35 мин' },
+  { id:'СУ-01', name:'Снегоуборочная', type:'winter', status:'active', color:'blue', icon:svgSnow,
+    lat:55.7860234, lng:37.6310011,
+    operator:'Козлов Д.С.', battery:55, idleTime:'22 мин', idlePct:11, workTime:'2 ч 45 мин', workPct:70,
+    areaCleaned:980, brushTime:'2.1 ч', chargeUsed:45, areaRemaining:1190, timeRemaining:'1ч 52 мин' },
+  { id:'ЗС-01', name:'Зарядная станция', type:'charge', status:'active', color:'orange', icon:svgCharge,
+    lat:55.7883679, lng:37.6302635, // ЦТП Трифоновская 54 стр.3
+    isStation:true, portsTotal:16,
+    slots:[
+      {id:1,status:'charging',pct:82},{id:2,status:'charging',pct:47},{id:3,status:'ready',pct:100},{id:4,status:'ready',pct:100},
+      {id:5,status:'charging',pct:23},{id:6,status:'ready',pct:100},{id:7,status:'empty',pct:0},{id:8,status:'charging',pct:91},
+      {id:9,status:'ready',pct:100},{id:10,status:'empty',pct:0},{id:11,status:'charging',pct:65},{id:12,status:'ready',pct:100},
+      {id:13,status:'empty',pct:0},{id:14,status:'charging',pct:38},{id:15,status:'ready',pct:100},{id:16,status:'empty',pct:0}
+    ], battery:100 },
+  { id:'ЗС-02', name:'Зарядная станция', type:'charge', status:'active', color:'orange', icon:svgCharge,
+    lat:55.7868617, lng:37.6335483, // ЦТП Гиляровского 56 стр.2
+    isStation:true, portsTotal:16,
+    slots:[
+      {id:1,status:'charging',pct:71},{id:2,status:'ready',pct:100},{id:3,status:'charging',pct:55},{id:4,status:'empty',pct:0},
+      {id:5,status:'ready',pct:100},{id:6,status:'ready',pct:100},{id:7,status:'charging',pct:14},{id:8,status:'ready',pct:100},
+      {id:9,status:'charging',pct:88},{id:10,status:'empty',pct:0},{id:11,status:'ready',pct:100},{id:12,status:'charging',pct:33},
+      {id:13,status:'ready',pct:100},{id:14,status:'empty',pct:0},{id:15,status:'empty',pct:0},{id:16,status:'charging',pct:60}
+    ], battery:100 },
+  { id:'ЗЩ-03', name:'Зимняя щётка', type:'winter', status:'inactive', color:'gray', icon:svgBrush,
+    lat:55.7862852, lng:37.6283160,
+    operator:'—', battery:12, idleTime:'—', idlePct:0, workTime:'—', workPct:0,
+    areaCleaned:0, brushTime:'—', chargeUsed:0, areaRemaining:0, timeRemaining:'—' }
+];
+
+// ===== Инициализация карты =====
+const map = L.map('map', {
+  center: [55.78730, 37.63100], zoom: 17,
+  zoomControl: false, attributionControl: false,
+  dragging: true, scrollWheelZoom: true, doubleClickZoom: false,
+  maxZoom: 19, minZoom: 15
+});
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19}).addTo(map);
+
+let markers = [];
+let currentList = [];
+let routeLayers = [];
+let activeRouteId = null;
+
+// ===== Маркеры =====
+function createMarkerIcon(eq) {
+  const p = eq.status === 'active' ? `<div class="eq-marker-pulse ${eq.color}"></div>` : '';
+  return L.divIcon({
+    className: 'eq-marker',
+    html: `<div class="eq-marker-inner ${eq.color}">${p}${eq.icon}</div><div class="eq-marker-label">${eq.id}</div>`,
+    iconSize: [38, 52], iconAnchor: [19, 19], popupAnchor: [0, -24]
+  });
+}
+
+function getBattGradient(p) {
+  if (p < 30) return 'linear-gradient(90deg,#c0392b,#e74c3c)';
+  if (p < 50) return 'linear-gradient(90deg,#e67e22,#f39c12)';
+  return 'linear-gradient(90deg,#27ae60,#2ecc71)';
+}
+
+// ===== Боковая панель =====
+const colorMap = { green:'var(--green-primary)', blue:'var(--blue-accent)', orange:'var(--orange-accent)', gray:'#6b7a8d' };
+const panel = document.getElementById('sidePanel');
+const spBody = document.getElementById('spBody');
+const legendEl = document.querySelector('.legend');
+let activePanelId = null;
+
+function openPanel(eq) {
+  activePanelId = eq.id;
+  const sc = eq.status === 'active' ? 'active' : 'inactive';
+  const bg = colorMap[eq.color] || '#6b7a8d';
+
+  let html = `<div class="sp-head"><div class="sp-icon" style="background:${bg}">${eq.icon}</div><div><div class="sp-title">${eq.name}</div><div class="sp-id">${eq.id}</div></div></div>`;
+  html += `<div class="sp-badge ${sc}">${sc === 'active' ? 'Активна' : 'Не активна'}</div>`;
+
+  if (eq.isStation) {
+    const charging = eq.slots.filter(s => s.status === 'charging').length;
+    const ready = eq.slots.filter(s => s.status === 'ready').length;
+    const empty = eq.slots.filter(s => s.status === 'empty').length;
+    html += `<div class="sp-divider"></div>`;
+    html += `<div class="sp-section"><div class="sp-section-title">Сводка</div>`;
+    html += `<div class="sp-row"><span class="sp-row-label">Всего слотов</span><span class="sp-row-val">${eq.portsTotal}</span></div>`;
+    html += `<div class="sp-row"><span class="sp-row-label">Заряжается</span><span class="sp-row-val" style="color:var(--orange-accent)">${charging}</span></div>`;
+    html += `<div class="sp-row"><span class="sp-row-label">Готовы (100%)</span><span class="sp-row-val" style="color:var(--green-primary)">${ready}</span></div>`;
+    html += `<div class="sp-row"><span class="sp-row-label">Пустые слоты</span><span class="sp-row-val" style="color:rgba(255,255,255,0.25)">${empty}</span></div></div>`;
+    html += `<div class="sp-divider"></div>`;
+    html += `<div class="sp-section"><div class="sp-section-title">АКБ — 16 слотов</div>`;
+    html += `<div class="sp-slots">`;
+    eq.slots.forEach(s => {
+      let barColor, statusIcon, statusColor;
+      if (s.status === 'empty') { barColor = 'rgba(255,255,255,0.04)'; statusIcon = '—'; statusColor = 'rgba(255,255,255,0.15)'; }
+      else if (s.status === 'ready') { barColor = 'var(--green-primary)'; statusIcon = '✓'; statusColor = 'var(--green-primary)'; }
+      else { barColor = s.pct < 30 ? '#e74c3c' : s.pct < 60 ? 'var(--orange-accent)' : '#f1c40f'; statusIcon = '⚡'; statusColor = 'var(--orange-accent)'; }
+      const fillW = s.status === 'empty' ? 0 : s.pct;
+      html += `<div class="sp-slot${s.status === 'empty' ? ' empty' : ''}">`;
+      html += `<div class="sp-slot-num">${String(s.id).padStart(2, '0')}</div>`;
+      html += `<div class="sp-slot-bar-wrap"><div class="sp-slot-bar-bg"><div class="sp-slot-bar-fill" style="width:${fillW}%;background:${barColor}"></div></div></div>`;
+      html += `<div class="sp-slot-pct" style="color:${statusColor}">${s.status === 'empty' ? '—' : s.pct + '%'}</div>`;
+      html += `<div class="sp-slot-icon" style="color:${statusColor}">${statusIcon}</div>`;
+      html += `</div>`;
+    });
+    html += `</div></div>`;
+  } else {
+    html += `<div class="sp-divider"></div>`;
+    html += `<div class="sp-operator"><div class="sp-op-avatar">${svgPerson}</div><div class="sp-op-info"><div class="sp-op-label">Оператор</div><div class="sp-op-name">${eq.operator}</div></div></div>`;
+    html += `<div class="sp-divider"></div>`;
+    html += `<div class="sp-batt"><span class="sp-batt-label">${eq.battery}%</span><div class="sp-batt-track"><div class="sp-batt-fill" style="width:${eq.battery}%;background:${getBattGradient(eq.battery)}"></div></div></div>`;
+    html += `<div class="sp-section"><div class="sp-section-title">Режим работы</div>`;
+    html += `<div class="sp-bar-row"><span class="sp-bar-label">Холостой</span><div class="sp-bar-right"><div class="sp-bar"><div class="sp-bar-fill idle" style="width:${eq.idlePct}%"></div></div><span class="sp-bar-val">${eq.idleTime}</span></div></div>`;
+    html += `<div class="sp-bar-row"><span class="sp-bar-label">Рабочий</span><div class="sp-bar-right"><div class="sp-bar"><div class="sp-bar-fill work" style="width:${eq.workPct}%"></div></div><span class="sp-bar-val">${eq.workTime}</span></div></div></div>`;
+    html += `<div class="sp-divider"></div>`;
+    const isSU = eq.id.startsWith('СУ');
+    if (isSU) {
+      html += `<div class="sp-section"><div class="sp-section-title">Статистика</div><div class="sp-stat-grid"><div class="sp-stat"><div class="sp-stat-label">Отработано</div><div class="sp-stat-val">${eq.workTime}</div></div><div class="sp-stat"><div class="sp-stat-label">Осталось</div><div class="sp-stat-val">${eq.timeRemaining}</div></div></div></div>`;
+    } else {
+      html += `<div class="sp-section"><div class="sp-section-title">Статистика</div><div class="sp-stat-grid"><div class="sp-stat"><div class="sp-stat-label">Пройдено</div><div class="sp-stat-val">${eq.areaCleaned} м²</div></div><div class="sp-stat"><div class="sp-stat-label">Щётка</div><div class="sp-stat-val">${eq.brushTime}</div></div></div></div>`;
+    }
+    html += `<div class="sp-divider"></div>`;
+    html += `<div class="sp-footer-line">Заряд: <strong>${eq.chargeUsed}%</strong> израсходовано</div>`;
+    if (!isSU) html += `<div class="sp-footer-line">Остаток → <span class="hl">${eq.areaRemaining} м²</span></div>`;
+    html += `<div class="sp-footer-line">Время: <strong>${eq.timeRemaining}</strong></div>`;
+  }
+
+  spBody.innerHTML = html;
+  panel.classList.add('open');
+  legendEl.style.transform = 'translateX(276px)';
+  if (routes[eq.id]) showRoute(eq.id);
+}
+
+function closePanel() {
+  panel.classList.remove('open');
+  legendEl.style.transform = '';
+  if (activePanelId && activeRouteId === activePanelId) clearRoutes();
+  activePanelId = null;
+}
+
+document.getElementById('spClose').addEventListener('click', closePanel);
+
+// ===== Маршруты =====
+function clearRoutes() {
+  routeLayers.forEach(l => map.removeLayer(l));
+  routeLayers = [];
+  activeRouteId = null;
+}
+
+function showRoute(eqId) {
+  clearRoutes();
+  const r = routes[eqId]; if (!r) return;
+  activeRouteId = eqId;
+  const w = eqId.startsWith('СУ') ? 6 : 4;
+  if (r.completed && r.completed.length > 1) {
+    const glow = L.polyline(r.completed, {color:r.color, weight:w+8, opacity:0.12, lineJoin:'round', lineCap:'round'}).addTo(map);
+    routeLayers.push(glow); glow.bringToBack();
+    const line = L.polyline(r.completed, {color:r.color, weight:w, opacity:0.9, lineJoin:'round', lineCap:'round'}).addTo(map);
+    routeLayers.push(line);
+    const sp = L.circleMarker(r.completed[0], {radius:5, color:r.color, fillColor:'#fff', fillOpacity:1, weight:2, opacity:0.9}).addTo(map)
+      .bindTooltip('Старт', {direction:'top', offset:[0,-8], className:'route-tooltip'});
+    routeLayers.push(sp);
+  }
+  if (r.planned && r.planned.length > 1) {
+    const pl = L.polyline(r.planned, {color:r.color, weight:w, opacity:0.3, dashArray:'8,10', lineJoin:'round', lineCap:'round'}).addTo(map);
+    routeLayers.push(pl);
+    const ep = L.circleMarker(r.planned[r.planned.length-1], {radius:5, color:r.color, fillColor:r.color, fillOpacity:0.3, weight:2, opacity:0.5}).addTo(map)
+      .bindTooltip('Финиш', {direction:'top', offset:[0,-8], className:'route-tooltip'});
+    routeLayers.push(ep);
+  }
+}
+
+// ===== Счётчик видимых маркеров =====
+const visibleCountEl = document.getElementById('visibleCount');
+function updateVisibleCount() {
+  const bounds = map.getBounds();
+  const count = markers.filter((m, i) => {
+    const eq = currentList[i];
+    return !eq.isStation && bounds.contains(m.getLatLng());
+  }).length;
+  visibleCountEl.textContent = count;
+}
+
+// ===== Рендер маркеров =====
+function renderMarkers(filter = 'all') {
+  markers.forEach(m => map.removeLayer(m));
+  markers = []; currentList = []; clearRoutes(); closePanel();
+  const list = filter === 'all' ? equipment : equipment.filter(e => e.type === filter);
+  currentList = list;
+  list.forEach(eq => {
+    const m = L.marker([eq.lat, eq.lng], {icon: createMarkerIcon(eq)}).addTo(map);
+    m.on('click', function(e) {
+      L.DomEvent.stopPropagation(e);
+      openPanel(eq);
+    });
+    markers.push(m);
+  });
+  updateVisibleCount();
+}
+renderMarkers();
+
+// ===== Обработчики событий =====
+map.on('click', function() { closePanel(); });
+map.on('moveend', updateVisibleCount);
+map.on('zoomend', updateVisibleCount);
+
+document.querySelectorAll('.filter-chip').forEach(chip => {
+  chip.addEventListener('click', () => {
+    document.querySelectorAll('.filter-chip').forEach(c => c.classList.remove('active'));
+    chip.classList.add('active');
+    renderMarkers(chip.dataset.filter);
+  });
+});
+
+// Fullscreen
+let isFs = false;
+const wrap = document.getElementById('mapWrapper');
+const btn = document.getElementById('fullscreenBtn');
+const iconExp = document.getElementById('fsIconExpand');
+const iconCol = document.getElementById('fsIconCollapse');
+
+btn.addEventListener('click', () => {
+  isFs = !isFs;
+  wrap.classList.toggle('fullscreen', isFs);
+  iconExp.style.display = isFs ? 'none' : 'block';
+  iconCol.style.display = isFs ? 'block' : 'none';
+  btn.title = isFs ? 'Свернуть' : 'На весь экран';
+  setTimeout(() => map.invalidateSize(), 460);
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    if (panel.classList.contains('open')) { closePanel(); return; }
+    if (isFs) {
+      isFs = false;
+      wrap.classList.remove('fullscreen');
+      iconExp.style.display = 'block';
+      iconCol.style.display = 'none';
+      btn.title = 'На весь экран';
+      setTimeout(() => map.invalidateSize(), 460);
+    }
+  }
+});
+
+// Часы МСК
+function updateClock() {
+  const now = new Date();
+  const msk = new Date(now.toLocaleString('en-US', {timeZone: 'Europe/Moscow'}));
+  document.getElementById('clockTime').textContent =
+    String(msk.getHours()).padStart(2, '0') + ':' + String(msk.getMinutes()).padStart(2, '0');
+}
+updateClock();
+setInterval(updateClock, 30000);
+
+</script>
+</body>
+</html>
